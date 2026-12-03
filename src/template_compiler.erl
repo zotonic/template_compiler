@@ -409,7 +409,7 @@ compile_source(Tpl, Filename, Options, Context) ->
                 true ->
                     case is_matching_module(Module, ContentChecksum, EnabledDebugPoints, IsDebugPoints) of
                         true ->
-                            ok = template_compiler_admin:register(Filename, Options1, Context, Module),
+                            ok = template_compiler_admin:register(Filename, Options1, Context, Module, Mtime),
                             {ok, Module};
                         false ->
                             compile_binary_1(Module, Filename, Mtime, Runtime, ContentChecksum, EnabledDebugPoints, IsDebugPoints, Tokens2, Options1, Context)
@@ -553,7 +553,7 @@ compile_binary_1(Module, Filename, Mtime, Runtime, ContentChecksum, EnabledDebug
                                 {Extends, ExtendsRuntimeAst}, Includes, BlockAsts, {TemplateAst, DebugPoints, EnabledDebugPoints, IsDebugPoints}),
             case compile_forms(Filename, Forms) of
                 {ok, CompiledModule} = Ok ->
-                    ok = template_compiler_admin:register(Filename, Options, Context, CompiledModule),
+                    ok = template_compiler_admin:register(Filename, Options, Context, CompiledModule, Mtime),
                     Ok;
                 {error, _} = Error ->
                     Error
