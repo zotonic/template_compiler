@@ -1,6 +1,7 @@
 -module(template_compiler_basic_SUITE).
 
 -include_lib("common_test/include/ct.hrl").
+-include_lib("kernel/include/file.hrl").
 
 -compile(export_all).
 
@@ -27,6 +28,7 @@ groups() ->
         ,block_nested_spaceless_error_test
         ,block_nested_javascript_error_test
         ,block_nested_filter_error_test
+        ,touch_unchanged_template_test
         ,compile_binary_stable_module_name_test
         ,block_render_test
         ,extends_args_test
@@ -98,6 +100,39 @@ block_nested_filter_error_test(_Config) ->
     {error, {duplicate_nested_block, <<"main">>}} =
         template_compiler:render("block_nested_filter.tpl", #{}, [], undefined),
     ok.
+
+%% A checksum match must refresh the cache without replacing the loaded code.
+touch_unchanged_template_test(Config) ->
+    Filename = filename:join(?config(priv_dir, Config), "touch_unchanged.tpl"),
+    Mtime1 = {{2000, 1, 1}, {12, 0, 0}},
+    Mtime2 = {{2000, 1, 2}, {12, 0, 0}},
+    ok = file:write_file(Filename, <<"Hello">>),
+    try
+        ok = file:write_file_info(Filename, #file_info{mtime=Mtime1}, [{time, universal}]),
+        {ok, Module} = template_compiler:lookup(Filename, [], undefined),
+        Timestamp = Module:timestamp(),
+        Checksum = Module:content_checksum(),
+        Mtime1 = Module:mtime(),
+        Key = {template_compiler_runtime:get_context_name(undefined),
+               template_compiler_runtime, Filename},
+        [{tpl, Key, Module, Mtime1}] = ets:lookup(template_compiler_admin, Key),
+
+        ok = file:write_file_info(Filename, #file_info{mtime=Mtime2}, [{time, universal}]),
+        {ok, Module} = template_compiler:lookup(Filename, [], undefined),
+        [{tpl, Key, Module, Mtime2}] = ets:lookup(template_compiler_admin, Key),
+        Timestamp = Module:timestamp(),
+        Checksum = Module:content_checksum(),
+        Mtime1 = Module:mtime(),
+
+        % The cached time now passes the next lookup's modification check.
+        false = template_compiler_runtime:is_modified(Filename, Mtime2, undefined),
+        {ok, Module} = template_compiler:lookup(Filename, [], undefined),
+        Timestamp = Module:timestamp(),
+        ok
+    after
+        template_compiler:flush_file(Filename),
+        file:delete(Filename)
+    end.
 
 compile_binary_stable_module_name_test(Config) ->
     Filename = filename:join([test_data_dir(Config), "stable_module_name.tpl"]),

@@ -25,6 +25,7 @@
 -export([
     lookup/3,
     register/4,
+    register/5,
     flush/0,
     flush_debug/0,
     flush_debug/1,
@@ -48,7 +49,9 @@
 
 -record(tpl, {
         key :: template_compiler:template_key(),
-        module :: atom()
+        module :: atom(),
+        % File modification time last verified by compilation or checksum.
+        mtime :: calendar:datetime() | 0
     }).
 
 -record(state, {
@@ -69,8 +72,8 @@ lookup(Filename, Options, Context) ->
     ContextName = Runtime:get_context_name(Context),
     TplKey = {ContextName, Runtime, Filename},
     case ets:lookup(?MODULE, TplKey) of
-        [#tpl{module=Module}] ->
-            case Runtime:is_modified(Filename, Module:mtime(), Context) of
+        [#tpl{module=Module, mtime=Mtime}] ->
+            case Runtime:is_modified(Filename, Mtime, Context) of
                 true -> compile_file(Filename, TplKey, Options, Context);
                 false -> {ok, Module}
             end;
@@ -80,10 +83,20 @@ lookup(Filename, Options, Context) ->
 
 -spec register(file:filename_all(), template_compiler:options(), any(), atom()) -> ok.
 register(Filename, Options, Context, Module) when is_atom(Module) ->
+    register(Filename, Options, Context, Module, Module:mtime()).
+
+%% @doc Register a module with the file modification time verified by the compiler.
+-spec register(Filename, Options, Context, Module, Mtime) -> ok when
+    Filename :: file:filename_all(),
+    Options :: template_compiler:options(),
+    Context :: any(),
+    Module :: atom(),
+    Mtime :: calendar:datetime() | 0.
+register(Filename, Options, Context, Module, Mtime) when is_atom(Module) ->
     Runtime = template_compiler:get_option(runtime, Options),
     ContextName = Runtime:get_context_name(Context),
     TplKey = {ContextName, Runtime, Filename},
-    gen_server:call(?MODULE, {register, Filename, TplKey, Module}, infinity).
+    gen_server:call(?MODULE, {register, Filename, TplKey, Module, Mtime}, infinity).
 
 compile_file(Filename, TplKey, Options, Context) ->
     case gen_server:call(?MODULE, {compile_request, TplKey, Filename}, infinity) of
@@ -177,12 +190,7 @@ handle_call({compile_done, Result, TplKey}, _From, State) ->
                 false ->
                     State
              end,
-    case Result of
-        {ok, Module} ->
-            ets:insert(?MODULE, #tpl{key=TplKey, module=Module});
-        {error, _} ->
-            ok
-    end,
+    % The compiler already registered the module and its verified modification time.
     {Waiters, State2} = split_waiters(TplKey, State1),
     lists:foreach(
             fun({_TplKey, Waiter}) ->
@@ -190,8 +198,8 @@ handle_call({compile_done, Result, TplKey}, _From, State) ->
             end,
             Waiters),
     {reply, ok, State2};
-handle_call({register, Filename, TplKey, Module}, _From, State) ->
-    ets:insert(?MODULE, #tpl{key=TplKey, module=Module}),
+handle_call({register, Filename, TplKey, Module, Mtime}, _From, State) ->
+    ets:insert(?MODULE, #tpl{key=TplKey, module=Module, mtime=Mtime}),
     FTpl = {Filename, TplKey},
     State1 = case lists:member(FTpl, State#state.filename_keys) of
         false ->
