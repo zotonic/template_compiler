@@ -18,7 +18,10 @@ all() ->
 
 groups() ->
     [{basic, [],
-        [trans_test
+        [cross_site_shared_translations_test
+        ,cross_site_debug_isolation_test
+        ,cross_site_translations_test
+        ,trans_test
         ,trans_escape_test
         ,trans_string_test
         ,multiline_trans_text_token_position_test
@@ -47,6 +50,75 @@ init_per_group(basic, Config) ->
 
 end_per_group(basic, _Config) ->
     ok.
+
+%% Only translations referenced by the template affect sharing, not the site
+%% or unrelated catalog entries. Changing a translation splits the cached mapping;
+%% reverting it reuses the original module without recompiling it.
+cross_site_shared_translations_test(Config) ->
+    File = filename:join(?config(priv_dir, Config), "shared_sites.tpl"),
+    ok = file:write_file(File, <<"{_ Only editors can answer _}">>),
+    Options = [{runtime, ?MODULE}],
+    A = #{context_name => shared_a, translation => <<"Editors">>, compile_observer => self()},
+    B = A#{context_name => shared_b, unused_translation => <<"Different">>},
+    {ok, Shared} = template_compiler:compile_file(File, Options, A),
+    receive {compiled, Shared} -> ok after 1000 -> ct:fail(no_initial_compile) end,
+    Timestamp = Shared:timestamp(),
+    {ok, Shared} = template_compiler:compile_file(File, Options, B),
+    receive {compiled, _} -> ct:fail(unnecessary_recompile) after 0 -> ok end,
+    ?assertEqual(Timestamp, Shared:timestamp()),
+    B2 = B#{translation => <<"Coaches">>},
+    ok = template_compiler:flush_context_name(shared_b),
+    _ = sys:get_state(template_compiler_admin),
+    {ok, Different} = template_compiler:lookup(File, Options, B2),
+    ?assertNotEqual(Shared, Different),
+    receive {compiled, Different} -> ok after 1000 -> ct:fail(no_changed_compile) end,
+    {ok, HtmlA} = template_compiler:render(File, #{}, Options, A),
+    {ok, HtmlB} = template_compiler:render(File, #{}, Options, B2),
+    ?assertEqual(<<"Editors">>, iolist_to_binary(HtmlA)),
+    ?assertEqual(<<"Coaches">>, iolist_to_binary(HtmlB)),
+    ok = template_compiler:flush_context_name(shared_b),
+    _ = sys:get_state(template_compiler_admin),
+    {ok, Shared} = template_compiler:lookup(File, Options, B),
+    receive {compiled, _} -> ct:fail(unnecessary_recompile) after 0 -> ok end,
+    ?assertEqual(Timestamp, Shared:timestamp()),
+    % No translation tokens means differing catalogs still share the module.
+    Plain = File ++ ".plain",
+    {ok, PlainMod} = template_compiler:compile_binary(<<"Hello">>, Plain, Options, A),
+    {ok, PlainMod} = template_compiler:compile_binary(<<"Hello">>, Plain, Options, B2).
+
+cross_site_debug_isolation_test(Config) ->
+    File = filename:join(?config(priv_dir, Config), "shared_debug.tpl"),
+    Source = <<"{_ Hello _}">>,
+    Options = [{runtime, ?MODULE}],
+    A = #{context_name => debug_a},
+    B = #{context_name => debug_b},
+    {ok, Normal} = template_compiler:compile_binary(Source, File, Options, A),
+    {ok, Debug} = template_compiler:compile_binary(Source, File, [{debug_points, all} | Options], B),
+    ?assertNotEqual(Normal, Debug),
+    ?assertEqual(false, Normal:is_debug_compiled()),
+    ?assertEqual(true, Debug:is_debug_compiled()),
+    {ok, Normal} = template_compiler:compile_binary(Source, File, Options, B).
+
+%% Compile the same file for two sites, then render through both cached mappings.
+%% Recompiling either site must not replace the other site's embedded catalog.
+cross_site_translations_test(Config) ->
+    File = filename:join(?config(priv_dir, Config), "cross_site.tpl"),
+    Source = <<"{_ Only editors can answer _}">>,
+    ok = file:write_file(File, Source),
+    Options = [{runtime, ?MODULE}],
+    A = #{context_name => site_a, translation => <<"Only editors can answer">>},
+    B = #{context_name => site_b, translation => <<"Only coaches and managers can answer">>},
+    {ok, ModA} = template_compiler:compile_file(File, Options, A),
+    {ok, ModB} = template_compiler:compile_file(File, Options, B),
+    lists:foreach(fun(Context) ->
+        {ok, Output} = template_compiler:render(File, #{}, Options, Context),
+        ?assertEqual(maps:get(translation, Context), iolist_to_binary(Output))
+    end, [A, B, A, B]),
+    ?assertNotEqual(ModA, ModB),
+    ok = template_compiler:flush_context_name(site_a),
+    {ok, ModA} = template_compiler:compile_file(File, Options, A),
+    {ok, OutputB} = template_compiler:render(File, #{}, Options, B),
+    ?assertEqual(maps:get(translation, B), iolist_to_binary(OutputB)).
 
 trans_test(_Config) ->
     % io:format(user, "~p", [Config]),
@@ -186,6 +258,7 @@ render_context(Source, Name, Config) ->
     {ok, Output} = template_compiler:render(File, #{}, [{runtime, ?MODULE}], undefined),
     iolist_to_binary(Output).
 
+get_translations(_, #{translation := Translation}) -> {trans, [{en, Translation}]};
 get_translations(Text, _) -> {trans, [{en, Text}]}.
 get_translations(Text, MsgCtxt, _) -> {trans, [{en, <<MsgCtxt/binary, ":", Text/binary>>}]}.
 map_template(Template, Vars, Context) -> template_compiler_runtime:map_template(Template, Vars, Context).
@@ -217,7 +290,9 @@ lookup_translation(Tr, Vars, Context) ->
 to_render_result(Value, Vars, Context) ->
     template_compiler_runtime:to_render_result(Value, Vars, Context).
 escape(Value, Context) -> template_compiler_runtime:escape(Value, Context).
+get_context_name(#{context_name := Name}) -> Name;
 get_context_name(_) -> undefined.
+trace_compile(Module, _, _, #{compile_observer := Pid}) -> Pid ! {compiled, Module}, ok;
 trace_compile(_, _, _, _) -> ok.
 
 test_data_dir(Config) ->

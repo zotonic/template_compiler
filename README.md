@@ -238,8 +238,22 @@ For this are the flush functions:
  * `template_compiler:flush_file(TemplateFile)` forces check on the given template.
  * `template_compiler:flush_context(Context)` forces check on templates compiled within the given request context.
 
-The template_compiler parses the templates till their _Form_ format and then calculates a checksum. If the checksum
-is not changed from the previous compilation then the _Form_ is not compiled, sparing valuable processing time.
+The compiler calculates a checksum of the template tokens after expanding translations.
+The generated module identity includes this checksum, the filename, runtime, context-variable
+configuration, compiler version, and enabled debug points. Sites with identical expanded
+content and compilation settings reuse the same loaded module without compiling it again.
+Different translations produce distinct modules; changing one site's catalog cannot replace
+another site's compiled translations. Lookup mappings and invalidation remain site-specific.
+Only translations referenced by the template affect its checksum.
+
+Custom runtime compilation hooks must produce the same code for the same tokens and runtime
+configuration. Read site-specific values from the render context rather than embedding them
+in `compile_map_nested_value/3`; those embedded values are not part of the token checksum.
+
+Each distinct content/settings combination creates a module name atom. Reverting to an earlier
+combination reuses its name, but atoms are not garbage-collected. Long-running development
+nodes with many template edits can therefore accumulate module names; flushing lookup caches
+does not reclaim them.
 
 
 #### Debug options

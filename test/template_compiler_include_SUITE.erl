@@ -103,7 +103,7 @@ debug_points_metadata_test(_Config) ->
     EnabledPoint = {Line, Column},
 
     {ok, Mod2} = template_compiler:compile_file(Filename, [{debug_points, [EnabledPoint]}], undefined),
-    true = (Mod1 =:= Mod2),
+    false = (Mod1 =:= Mod2),
     true = Mod2:is_debug_compiled(),
     true = (Mod1:debug_points() =:= Mod2:debug_points()),
     #{ EnabledPoint := true } = Mod2:enabled_debug_points(),
@@ -157,8 +157,9 @@ debug_points_compile_selection_test(_Config) ->
     #{ Point1 := true } = Mod1:enabled_debug_points(),
 
     {ok, Mod2} = template_compiler:compile_file(Filename, [{debug_points, [Point2]}], undefined),
-    true = (Mod1 =:= Mod2),
+    false = (Mod1 =:= Mod2),
     #{ Point2 := true } = Mod2:enabled_debug_points(),
+    #{ Point1 := true } = Mod1:enabled_debug_points(),
     ok.
 
 flush_debug_test(_Config) ->
@@ -170,7 +171,7 @@ flush_debug_test(_Config) ->
     ok = template_compiler:flush_debug(),
     {ok, Mod2} = template_compiler:lookup(Filename, [], undefined),
     false = Mod2:is_debug_compiled(),
-    true = (Mod1 =:= Mod2),
+    false = (Mod1 =:= Mod2),
     ok.
 
 flush_debug_context_name_test(_Config) ->
@@ -191,7 +192,9 @@ flush_debug_context_name_test(_Config) ->
     {ok, ModB2} = template_compiler:lookup(FilenameB, [], ContextB),
     false = ModA2:is_debug_compiled(),
     true = ModB2:is_debug_compiled(),
-    true = (ModA1 =:= ModA2),
+    false = (ModA1 =:= ModA2),
+    true = (ModA0 =:= ModA2),
+    true = ModA1:is_debug_compiled(),
     true = (ModB1 =:= ModB2),
     ok.
 
