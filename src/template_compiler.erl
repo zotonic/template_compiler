@@ -404,7 +404,7 @@ compile_source(Tpl, Filename, Options, Context) ->
             Tokens1 = maybe_drop_text(Prepared, Prepared),
             Tokens2 = expand_translations(Tokens1, Runtime, Context),
             ContentChecksum = content_checksum(Tokens2),
-            Module = module_name(Runtime, Filename, ContextVars),
+            Module = module_name(Runtime, Filename, ContextVars, ContentChecksum, EnabledDebugPoints),
             case erlang:module_loaded(Module) of
                 true ->
                     case is_matching_module(Module, ContentChecksum, EnabledDebugPoints, IsDebugPoints) of
@@ -458,12 +458,16 @@ translations(Filename, DefaultMsgCtxt) ->
 
 %%%% --------------------------------- Internal ----------------------------------
 
-module_name(Runtime, Filename, SpecialContextArgs) ->
+%% Share modules across contexts only when their expanded content and compilation
+%% settings match. Different catalogs must never replace a shared module.
+module_name(Runtime, Filename, SpecialContextArgs, ContentChecksum, EnabledDebugPoints) ->
     Term = {
         compiler_version(),
         unicode:characters_to_binary(Filename),
         Runtime,
-        SpecialContextArgs
+        SpecialContextArgs,
+        ContentChecksum,
+        EnabledDebugPoints
     },
     IdentityChecksum = crypto:hash(sha, term_to_binary(Term)),
     Hex = z_string:to_lower(z_url:hex_encode(IdentityChecksum)),

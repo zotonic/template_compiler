@@ -29,7 +29,7 @@ groups() ->
         ,block_nested_javascript_error_test
         ,block_nested_filter_error_test
         ,touch_unchanged_template_test
-        ,compile_binary_stable_module_name_test
+        ,compile_binary_content_module_name_test
         ,block_render_test
         ,extends_args_test
         ,inherit_args_test
@@ -134,7 +134,7 @@ touch_unchanged_template_test(Config) ->
         file:delete(Filename)
     end.
 
-compile_binary_stable_module_name_test(Config) ->
+compile_binary_content_module_name_test(Config) ->
     Filename = filename:join([test_data_dir(Config), "stable_module_name.tpl"]),
     {ok, Mod1} = template_compiler:compile_binary(<<"Hello">>, Filename, [], undefined),
     Checksum1 = Mod1:content_checksum(),
@@ -144,7 +144,10 @@ compile_binary_stable_module_name_test(Config) ->
     Checksum1 = Mod2:content_checksum(),
     Timestamp1 = Mod2:timestamp(),
     {ok, Mod3} = template_compiler:compile_binary(<<"Bye">>, Filename, [], undefined),
-    Mod1 = Mod3,
+    true = Mod1 =/= Mod3,
+    <<"Hello">> = iolist_to_binary(Mod1:render(#{}, #{}, undefined)),
+    <<"Bye">> = iolist_to_binary(Mod3:render(#{}, #{}, undefined)),
+    {ok, Mod1} = template_compiler:compile_binary(<<"Hello">>, Filename, [], undefined),
     true = Checksum1 =/= Mod3:content_checksum(),
     ok.
 
