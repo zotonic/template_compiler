@@ -69,13 +69,13 @@ compile(Module, Filename, Mtime, ContentChecksum, IsAutoid, Runtime, {Extends, E
             "filename() -> _@Filename@.",
             "mtime() -> _@Mtime@.",
             "is_autoid() -> _@IsAutoid@.",
-            "runtime() -> _@Runtime@.",
-            "'@_functions'() -> _."
-            ],
-            [
-                {functions, blocksfun(BlockAsts)}
+            "runtime() -> _@Runtime@."
             ])),
+    %% Append the block function without a second Merl substitution pass.
+    %% Embedded literals (including timestamp integers starting with 909)
+    %% must not be interpreted as Merl metavariables.
     Forms = Forms1 ++ [
+        blocksfun(BlockAsts),
         function(debug_points, lists:usort(DebugPoints)),
         function(enabled_debug_points, EnabledDebugPoints),
         function(is_debug_compiled, IsDebugCompiled)
