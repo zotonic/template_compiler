@@ -22,6 +22,8 @@ groups() ->
         [include_test
         ,include_dynamic_test
         ,include_args_test
+        ,catinclude_literal_id_test
+        ,catinclude_literal_argument_test
         ,include_undefined_test
         ,compose_test
         ,compose_inherit_test
@@ -61,6 +63,29 @@ include_test(_Config) ->
         method := normal
       } ] = Mod:includes(),
 
+    ok.
+
+%% Exercise the public template path: Merl-like integers must remain literal
+%% both as category IDs and as named arguments passed to the included template.
+catinclude_literal_id_test(_Config) ->
+    lists:foreach(fun(N) ->
+        catinclude_literal(N, 17)
+    end, [909001, 90901, 909019, 909099, 909999, 9091]).
+
+catinclude_literal_argument_test(_Config) ->
+    lists:foreach(fun(N) ->
+        catinclude_literal(1, N)
+    end, [909001, 90901, 909019, 909099, 909999, 9091]).
+
+catinclude_literal(Id, N) ->
+    Template = iolist_to_binary([
+        "{% catinclude \"catinclude_literal.tpl\" ", integer_to_binary(Id),
+        " n=", integer_to_binary(N), " %}"
+    ]),
+    {ok, Module} = template_compiler:compile_binary(
+        Template, <<"catinclude_literal_parent.tpl">>, [], undefined),
+    Expected = iolist_to_binary([integer_to_binary(Id), ":", integer_to_binary(N)]),
+    Expected = iolist_to_binary(Module:render(#{}, #{}, undefined)),
     ok.
 
 include_dynamic_test(_Config) ->

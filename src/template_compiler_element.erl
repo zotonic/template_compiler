@@ -707,19 +707,26 @@ catinclude({_, SrcPos, _}, Method, Template, IdAst, ArgsList, IsContextVars, #cs
     {Ws1, TemplateAst} = template_compiler_expr:compile(Template, CState, Ws),
     ArgsList1 = [ {erl_syntax:atom('$cat'),IdAst} | ArgsList ],
     ArgsListAst = erl_syntax:list([ erl_syntax:tuple([A,B]) || {A,B} <- ArgsList1 ]),
+    %% Use one substitution pass so literal values are not Merl placeholders.
     Ast = ?Q([
             "template_compiler_runtime_internal:include(",
-                    "_@SrcPos@,",
-                    "_@Method@,",
-                    "{cat, _@TemplateAst},",
-                    "_@ArgsListAst,",
-                    "_@Runtime@,",
+                    "_@srcpos,",
+                    "_@method,",
+                    "{cat, _@template},",
+                    "_@args,",
+                    "_@runtime,",
                     "_@context_vars,",
-                    "_@IsContextVars@,",
+                    "_@is_context_vars,",
                     "_@vars,",
                     "_@context)"
         ],
         [
+            {srcpos, erl_syntax:abstract(SrcPos)},
+            {method, erl_syntax:atom(Method)},
+            {template, TemplateAst},
+            {args, ArgsListAst},
+            {runtime, erl_syntax:atom(Runtime)},
+            {is_context_vars, erl_syntax:abstract(IsContextVars)},
             {vars, erl_syntax:variable(CState#cs.vars_var)},
             {context, erl_syntax:variable(CState#cs.context_var)},
             {context_vars, erl_syntax:abstract(CState#cs.context_vars)}
