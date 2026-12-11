@@ -80,10 +80,12 @@ compile(Module, Filename, Mtime, ContentChecksum, IsAutoid, Runtime, {Extends, E
         function(enabled_debug_points, EnabledDebugPoints),
         function(is_debug_compiled, IsDebugCompiled)
     ],
-    [
-        merl:quote(1, "-file(\""++unicode:characters_to_list(Filename)++"\", 1).")
-        | Forms
-    ].
+    %% Keep filenames as literal data instead of parsing them as Erlang source.
+    FileAttribute = erl_syntax:attribute(erl_syntax:atom(file), [
+        erl_syntax:string(unicode:characters_to_list(Filename)),
+        erl_syntax:integer(1)
+    ]),
+    [erl_syntax:set_pos(FileAttribute, 1) | Forms].
 
 blocksfun(Blocks) ->
     Clauses = [

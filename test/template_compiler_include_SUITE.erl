@@ -24,6 +24,8 @@ groups() ->
         ,include_args_test
         ,catinclude_literal_id_test
         ,catinclude_literal_argument_test
+        ,merl_literals_test
+        ,context_vars_codegen_test
         ,include_undefined_test
         ,compose_test
         ,compose_inherit_test
@@ -76,6 +78,61 @@ catinclude_literal_argument_test(_Config) ->
     lists:foreach(fun(N) ->
         catinclude_literal(1, N)
     end, [909001, 90901, 909019, 909099, 909999, 9091]).
+
+%% Exercise nested substitutions through the public compiler, including
+%% block closures and debug wrappers. Merl markers are ordinary template data.
+merl_literals_test(_Config) ->
+    Literals = [
+        <<"9090">>, <<"9091">>, <<"90900">>, <<"90901">>, <<"90919">>,
+        <<"90991">>, <<"909001">>, <<"9090091">>, <<"909019">>, <<"909999">>,
+        <<"`@literal`">>, <<"`@runtime`">>, <<"`@@literal`">>,
+        <<"`@_literal`">>, <<"`@_@literal`">>
+    ],
+    lists:foreach(fun(Literal) ->
+        Value = ["{{ ", Literal, " }}"],
+        Expected = binary:replace(Literal, <<"`">>, <<>>, [global]),
+        Cases = [
+            {Value, Expected},
+            {["{% with %{ value: ", Literal, " } as data %}",
+                "{% for v in [data.value] %}{{ v|default:", Literal, " }}",
+                "{% endfor %}{% endwith %}"], Expected},
+            {["{% catinclude \"catinclude_literal.tpl\" ", Literal,
+                " n=", Literal, " %}"], [Expected, ":", Expected]},
+            {["{% compose \"compose_b.tpl\" v=", Literal, " %}",
+                "{% block a %}{{ v }}", Value, "{% endblock %}{% endcompose %}"],
+                ["x", Expected, Expected, "y"]},
+            {["{% catcompose \"compose_b.tpl\" ", Literal, " v=", Literal, " %}",
+                "{% block a %}{{ v }}", Value, "{% endblock %}{% endcompose %}"],
+                ["x", Expected, Expected, "y"]},
+            {["{% fragment panel %}{% block title %}base{% endblock %}{{ _body }}",
+                "{% endfragment %}{% useblock panel %}{% block title %}",
+                Value, "{% endblock %}", Value, "{% enduseblock %}"],
+                [Expected, Expected]}
+        ],
+        lists:foreach(fun({Template, Result}) ->
+            lists:foreach(fun(Options) ->
+                {ok, Module} = template_compiler:compile_binary(
+                    iolist_to_binary(Template), <<"merl_literals.tpl">>, Options, undefined),
+                Blocks = template_compiler_runtime_internal:merge_blocks(
+                    Module:blocks(), Module, Module, fun Module:render_block/4, #{}),
+                ExpectedResult = iolist_to_binary(Result),
+                ExpectedResult = iolist_to_binary(Module:render(#{}, Blocks, undefined))
+            end, [[], [{debug_points, all}]])
+        end, Cases)
+    end, Literals).
+
+context_vars_codegen_test(_Config) ->
+    Options = [{context_vars, [<<"language">>]}],
+    lists:foreach(fun(Tag) ->
+        Template = iolist_to_binary(["{% ", Tag, " 909001 language=`@literal` %}"]),
+        {ok, Module} = template_compiler:compile_binary(
+            Template, <<"context_vars_tag.tpl">>, Options, undefined),
+        <<>> = iolist_to_binary(Module:render(#{}, #{}, undefined))
+    end, ["image", "image_url", "image_data_url", "media"]),
+    {ok, IfModule} = template_compiler:compile_binary(
+        <<"{% if 909001 as language %}{{ language }}{% endif %}">>,
+        <<"context_vars_if.tpl">>, Options, undefined),
+    <<"909001">> = iolist_to_binary(IfModule:render(#{}, #{}, undefined)).
 
 catinclude_literal(Id, N) ->
     Template = iolist_to_binary([

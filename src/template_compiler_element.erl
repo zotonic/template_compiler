@@ -268,7 +268,7 @@ compile({Tag, {_, SrcPos, _}, Expr, Args}, #cs{runtime=Runtime} = CState, Ws)
                 template_compiler_utils:pos(SrcPos),
                 "begin "
                     "_@argsvar = _@argslist,"
-                    "_@context1 = _@runtime:set_context_vars(_@args, _@context),"
+                    "_@context1 = _@runtime:set_context_vars(_@argsvar, _@context),"
                     "_@runtime:builtin_tag("
                             "_@tag,"
                             "_@expr,"
@@ -429,7 +429,7 @@ compile({'if', {'as', {_, SrcPos, _}, Expr, {identifier, _Pos, Name} = Ident}, I
                   "case _@runtime:to_bool(_@v, _@context) of "
                     "true -> "
                         "_@vars1 = _@vars#{ _@name => _@v },"
-                        "_@context1 = _@runtime:set_context_vars(_@vars1),"
+                        "_@context1 = _@runtime:set_context_vars(_@vars1, _@context),"
                         "_@ifclause;"
                     "false -> _@elseclause "
                   "end "
